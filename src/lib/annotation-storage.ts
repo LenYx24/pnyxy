@@ -2,7 +2,7 @@ import { openDB, type IDBPDatabase } from "idb";
 import type { AiCitation, Highlight, Comment } from "@/types/annotation";
 
 const DB_NAME = "pnyxy-annotations";
-const DB_VERSION = 11;
+const DB_VERSION = 12;
 
 // A half-applied migration leaves a store missing; treat that as empty
 // rather than blowing up the whole annotation layer.
@@ -79,6 +79,10 @@ export function getDB(): Promise<IDBPDatabase> {
           const cs = db.createObjectStore("ai_citations", { keyPath: "id" });
           cs.createIndex("documentId", "documentId");
           cs.createIndex("messageId", "messageId");
+        }
+        // last fetched library book list, so the library renders offline
+        if (!db.objectStoreNames.contains("libraryMirror")) {
+          db.createObjectStore("libraryMirror", { keyPath: "key" });
         }
       },
     });
@@ -343,6 +347,35 @@ export async function saveFolderLocal<T = unknown>(folder: T): Promise<void> {
 export async function deleteFolderLocal(id: string): Promise<void> {
   const db = await getDB();
   await db.delete("folders", id);
+}
+
+// --- Library list (local mirror of the last fetched book list) ---
+// One record per browser: the list belongs to the org it was fetched for,
+// so a different org never shows another org's books.
+
+const LIBRARY_MIRROR_KEY = "current";
+
+export interface LibraryMirror<T> {
+  orgId: string;
+  items: T[];
+}
+
+export async function loadLibraryMirror<T = unknown>(): Promise<LibraryMirror<T> | null> {
+  try {
+    const db = await getDB();
+    const rec = (await db.get("libraryMirror", LIBRARY_MIRROR_KEY)) as
+      | (LibraryMirror<T> & { key: string })
+      | undefined;
+    return rec ? { orgId: rec.orgId, items: rec.items } : null;
+  } catch (err) {
+    if (isMissingStoreError(err)) return null;
+    throw err;
+  }
+}
+
+export async function saveLibraryMirror<T>(orgId: string, items: T[]): Promise<void> {
+  const db = await getDB();
+  await db.put("libraryMirror", { key: LIBRARY_MIRROR_KEY, orgId, items });
 }
 
 /** Replace the local folders mirror in one transaction. */

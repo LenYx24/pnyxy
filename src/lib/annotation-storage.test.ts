@@ -67,7 +67,7 @@ describe("getDB", () => {
     expect(db.name).toBe("pnyxy-annotations");
     // v11: notes gained folderId/sortOrder for the library filetree
     // (00044). No new object store, the bump is schema-version only.
-    expect(db.version).toBe(11);
+    expect(db.version).toBe(12);
     expect(Array.from(db.objectStoreNames).sort()).toEqual(
       [
         "ai_citations",
@@ -76,6 +76,7 @@ describe("getDB", () => {
         "documentMeta",
         "folders",
         "highlights",
+        "libraryMirror",
         "notes",
         "roadmaps",
         "roadmapEnrollments",
@@ -386,5 +387,26 @@ describe("bookmarks", () => {
     await deleteBookmark("b1");
     const out = await loadBookmarks(DOC_A);
     expect(out.map((bm) => bm.id)).toEqual(["b2"]);
+  });
+});
+
+describe("library mirror", () => {
+  it("returns null before anything is saved", async () => {
+    const { loadLibraryMirror } = await loadModule();
+    expect(await loadLibraryMirror()).toBeNull();
+  });
+
+  it("round-trips the list with its org and overwrites on the next save", async () => {
+    const { loadLibraryMirror, saveLibraryMirror } = await loadModule();
+    await saveLibraryMirror("org-1", [{ id: "a" }, { id: "b" }]);
+    await saveLibraryMirror("org-1", [{ id: "c" }]);
+    expect(await loadLibraryMirror()).toEqual({ orgId: "org-1", items: [{ id: "c" }] });
+  });
+
+  it("is wiped on sign-out with the rest of the local data", async () => {
+    const { loadLibraryMirror, saveLibraryMirror, clearAllLocalData } = await loadModule();
+    await saveLibraryMirror("org-1", [{ id: "a" }]);
+    await clearAllLocalData();
+    expect(await loadLibraryMirror()).toBeNull();
   });
 });

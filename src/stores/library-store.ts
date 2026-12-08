@@ -5,6 +5,8 @@ import { containsProfanity } from "@/lib/profanity-filter";
 import { prefetchImages } from "@/lib/image-prefetch";
 import {
   loadAllFolders,
+  loadLibraryMirror,
+  saveLibraryMirror,
   saveFolderLocal,
   deleteFolderLocal,
   replaceAllFoldersLocal,
@@ -129,6 +131,25 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     // fetch and flip isLoading on its own.
     if (inFlightLibrary) return inFlightLibrary;
     inFlightLibrary = (async () => {
+      // paint the last known list first, so the library also works offline
+      if (get().lastFetchedAt.books === null && get().books.length === 0) {
+        try {
+          const mirror = await loadLibraryMirror<UnifiedLibraryItem>();
+          const orgId = useOrgStore.getState().currentOrgId;
+          if (mirror && (!orgId || mirror.orgId === orgId)) {
+            set({ books: mirror.items, isLoading: false });
+          }
+        } catch (err) {
+          logError("library-store:fetchLibrary:hydrate", err);
+        }
+      }
+
+      // offline: keep the mirrored list, refetch once back online
+      if (!useNetworkStore.getState().online()) {
+        if (get().books.length === 0) set({ isLoading: false });
+        return;
+      }
+
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -149,7 +170,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // transient null flashed the skeleton over already-visible content.
       const orgId = useOrgStore.getState().currentOrgId;
       if (!orgId) {
-        if (get().lastFetchedAt.books === null) {
+        if (get().lastFetchedAt.books === null && get().books.length === 0) {
           set({ books: [], isLoading: false });
         }
         return;
@@ -158,7 +179,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // Only show the full skeleton on the very first load. Later refetches
       // (the org-store subscription firing after mount, a manual refresh)
       // update the list in place instead of flashing the skeleton again.
-      if (get().lastFetchedAt.books === null) set({ isLoading: true });
+      if (get().lastFetchedAt.books === null && get().books.length === 0) {
+        set({ isLoading: true });
+      }
 
       const [catalogRes, uploadedRes] = await Promise.all([
         supabase
@@ -235,6 +258,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         isLoading: false,
         lastFetchedAt: { ...get().lastFetchedAt, books: Date.now() },
       });
+
+      // only a complete list may replace the offline copy
+      if (!catalogRes.error && !uploadedRes.error) {
+        saveLibraryMirror(orgId, all).catch((err) =>
+          logError("library-store:fetchLibrary:mirror", err),
+        );
+      }
 
       // per-folder counts so the next mount sizes skeletons right
       const byFolder: Record<string, number> = {};
