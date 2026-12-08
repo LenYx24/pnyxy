@@ -41,6 +41,8 @@ describe("library list offline", () => {
     const s = useLibraryStore.getState();
     expect(s.books.map((b) => b.id)).toEqual(["b1", "b2"]);
     expect(s.isLoading).toBe(false);
+    // views gate on lastFetchedAt; 0 marks a stale-but-loaded list
+    expect(s.lastFetchedAt.books).toBe(0);
     expect(getUser).not.toHaveBeenCalled();
   });
 
@@ -59,5 +61,6 @@ describe("library list offline", () => {
     await useLibraryStore.getState().fetchLibrary(true);
     expect(useLibraryStore.getState().books).toEqual([]);
     expect(useLibraryStore.getState().isLoading).toBe(false);
+    expect(useLibraryStore.getState().lastFetchedAt.books).toBe(0);
   });
 });

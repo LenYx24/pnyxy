@@ -137,7 +137,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           const mirror = await loadLibraryMirror<UnifiedLibraryItem>();
           const orgId = useOrgStore.getState().currentOrgId;
           if (mirror && (!orgId || mirror.orgId === orgId)) {
-            set({ books: mirror.items, isLoading: false });
+            // 0 = "loaded, but stale": views render the list, and the
+            // freshness throttle still lets the next fetch through
+            set({
+              books: mirror.items,
+              isLoading: false,
+              lastFetchedAt: { ...get().lastFetchedAt, books: 0 },
+            });
           }
         } catch (err) {
           logError("library-store:fetchLibrary:hydrate", err);
@@ -146,7 +152,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
       // offline: keep the mirrored list, refetch once back online
       if (!useNetworkStore.getState().online()) {
-        if (get().books.length === 0) set({ isLoading: false });
+        if (get().lastFetchedAt.books === null) {
+          // nothing mirrored either: show the empty state, not a skeleton
+          set({ isLoading: false, lastFetchedAt: { ...get().lastFetchedAt, books: 0 } });
+        }
         return;
       }
 
